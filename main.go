@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,7 @@ type Job struct {
 	Color    string `json:"color"`
 	Sides    string `json:"sides"`
 	Printer  string `json:"printer"`
+	Copies   int    `json:"copies"`
 	Status   string `json:"status"` // pending printing printed failed rejected
 	Created  int64  `json:"created"`
 }
@@ -395,6 +397,8 @@ button:disabled{opacity:.6}.msg{text-align:center;padding:14px;border-radius:10p
 <div class="card"><label class="t">Sides</label><div class="opt">
 <label><input type="radio" name="sides" value="single" checked>Front only</label>
 <label><input type="radio" name="sides" value="double">Front &amp; Back</label></div></div>
+<div class="card"><label class="t">Copies</label>
+<input type="number" name="copies" value="1" min="1" max="50" inputmode="numeric" style="width:100%;padding:12px;border:1px solid #ccc;border-radius:10px;background:#fafafa;font-size:16px"></div>
 <div class="card"><label class="t">Your name / class (optional)</label>
 <input type="text" name="name" maxlength="40" placeholder="So they can find your print"></div>
 <button id="b" type="submit">Submit</button><div id="m"></div></form></div>
@@ -529,6 +533,13 @@ func customerSubmit(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("sides") == "double" {
 		sides = "double"
 	}
+	copies, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("copies")))
+	if copies < 1 {
+		copies = 1
+	}
+	if copies > 50 {
+		copies = 50
+	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	if len(name) > 40 {
 		name = name[:40]
@@ -537,7 +548,7 @@ func customerSubmit(w http.ResponseWriter, r *http.Request) {
 	if len(fn) > 80 {
 		fn = fn[:80]
 	}
-	j := &Job{ID: id, Shop: slug, Filename: fn, Ext: ext, Customer: name, Color: color, Sides: sides, Printer: chosen,
+	j := &Job{ID: id, Shop: slug, Filename: fn, Ext: ext, Customer: name, Color: color, Sides: sides, Printer: chosen, Copies: copies,
 		Status: "pending", Created: time.Now().UnixMilli()}
 	mu.Lock()
 	st.Jobs = append(st.Jobs, j)
