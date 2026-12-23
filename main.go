@@ -285,35 +285,11 @@ func findJob(slug, id string) *Job {
 	return nil
 }
 
+// Older apps still send a printer list; the office PC now chooses the printer, so it is ignored.
 func shopPrinters(w http.ResponseWriter, r *http.Request) {
-	sh := authShop(w, r)
-	if sh == nil {
+	if authShop(w, r) == nil {
 		return
 	}
-	var in []Printer
-	json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in)
-	clean := []Printer{}
-	for _, p := range in {
-		p.Name = strings.TrimSpace(p.Name)
-		p.Label = strings.TrimSpace(p.Label)
-		if p.Name == "" || len(p.Name) > 120 {
-			continue
-		}
-		if p.Label == "" {
-			p.Label = p.Name
-		}
-		if len(p.Label) > 60 {
-			p.Label = p.Label[:60]
-		}
-		clean = append(clean, p)
-		if len(clean) >= 20 {
-			break
-		}
-	}
-	mu.Lock()
-	sh.Printers = clean
-	save()
-	mu.Unlock()
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -388,9 +364,6 @@ button:disabled{opacity:.6}.msg{text-align:center;padding:14px;border-radius:10p
 <form id="f">
 <div class="card"><label class="t">Choose file (PDF, JPG, PNG)</label>
 <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,image/*,application/pdf" required></div>
-{{if gt (len .Printers) 1}}<div class="card"><label class="t">Printer</label>
-<select name="printer" required style="width:100%;padding:12px;border:1px solid #ccc;border-radius:10px;background:#fafafa;font-size:16px">
-<option value="" disabled selected>Choose a printer...</option>{{range .Printers}}<option value="{{.Name}}">{{.Label}}</option>{{end}}</select></div>{{end}}
 <div class="card"><label class="t">Colour</label><div class="opt">
 <label><input type="radio" name="color" value="bw" checked>Black &amp; White</label>
 <label><input type="radio" name="color" value="color">Colour</label></div></div>
@@ -425,11 +398,9 @@ func customerPage(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	sh := st.Shops[r.PathValue("slug")]
 	var name string
-	var printers []Printer
 	offline := true
 	if sh != nil {
 		name = sh.Name
-		printers = append(printers, sh.Printers...)
 		offline = time.Now().Unix()-sh.LastSeen > 120
 	}
 	mu.Unlock()
@@ -439,7 +410,7 @@ func customerPage(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui,Arial;text-align:center;padding:40px"><h2>Not available right now</h2><p>This print service is not ready yet. Please wait a minute and scan again, or ask the office.</p></body>`)
 		return
 	}
-	customerTpl.Execute(w, map[string]any{"Shop": name, "Offline": offline, "Printers": printers})
+	customerTpl.Execute(w, map[string]any{"Shop": name, "Offline": offline})
 }
 
 func magicExt(b []byte) string {
@@ -464,10 +435,8 @@ func customerSubmit(w http.ResponseWriter, r *http.Request) {
 			pending++
 		}
 	}
-	var printers []Printer
 	ipLimit, pendLimit := 15, 100
 	if sh != nil {
-		printers = append(printers, sh.Printers...)
 		ipLimit, pendLimit = sh.ipLimit(), sh.pendingLimit()
 	}
 	mu.Unlock()
@@ -489,21 +458,6 @@ func customerSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chosen := ""
-	switch {
-	case len(printers) == 1:
-		chosen = printers[0].Name
-	case len(printers) > 1:
-		want := r.FormValue("printer")
-		for _, p := range printers {
-			if p.Name == want {
-				chosen = p.Name
-			}
-		}
-		if chosen == "" {
-			writeJSON(w, 400, map[string]string{"error": "Please choose a printer"})
-			return
-		}
-	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
 		writeJSON(w, 400, map[string]string{"error": "Please choose a file"})
